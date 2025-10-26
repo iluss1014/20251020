@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>p5.js 動態圓圈背景 (計分遊戲 - 最終版)</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden; 
+            background-color: #03045e; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            text-align: center;
+            cursor: default; 
+        }
+        
+        /* 確保 p5.js 畫布在背景，且 z-index 最低 */
+        #defaultCanvas0 {
+            position: fixed; 
+            top: 0;
+            left: 0;
+            z-index: 1; /* 設為 1，讓背景比其他 UI 低，但仍高於 body */
+        }
+
+        .content {
+            position: relative;
+            z-index: 2; /* 內容層次 */
+        }
+        
+        /* 遊戲介紹/啟動畫面樣式 */
+        #game-intro {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(3, 4, 94, 0.95); 
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            z-index: 10; 
+            transition: opacity 0.5s ease-out;
+            /* 修正：防止點擊穿透 */
+            pointer-events: auto;
+        }
+
+        .intro-box {
+            background: rgba(0, 0, 0, 0.6);
+            padding: 40px 60px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            max-width: 80%;
+        }
+
+        .intro-box h1 {
+            font-size: 32pt;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #48cae4;
+            padding-bottom: 10px;
+        }
+
+        .intro-box p {
+            font-size: 18pt;
+            line-height: 1.8;
+            text-align: left;
+        }
+
+        #start-button {
+            font-size: 24pt;
+            padding: 15px 40px;
+            margin-top: 30px;
+            border: none;
+            border-radius: 8px;
+            background-color: #00b4d8;
+            color: white;
+            cursor: pointer;
+            transition: background-color 0.3s, transform 0.1s;
+        }
+
+        #start-button:hover {
+            background-color: #0077b6;
+            transform: translateY(-2px);
+        }
+        
+        /* *** 修正：右下角控制按鈕群組（桌機/預設） *** */
+        #control-buttons {
+            position: fixed;
+            right: 20px; /* 改為右下角 */
+            bottom: 20px;
+            left: auto; 
+            z-index: 5; /* 必須高於畫布 (z-index: 1) */
+            display: none;
+            flex-direction: row; /* 預設水平排列 */
+            gap: 10px;
+            align-items: center;
+            /* 關鍵修正：確保按鈕完全捕獲事件 */
+            pointer-events: auto; 
+            touch-action: manipulation;
+        }
+
+        #control-buttons button {
+            font-size: 16pt;
+            padding: 10px 18px;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            transition: opacity 0.2s;
+            margin: 0;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        
+        #pause-button {
+            background-color: #e4900a; /* 橘色 */
+        }
+        
+        #restart-button {
+            background-color: #ff5e5e; /* 紅色 */
+        }
+
+        /* 手機/小螢幕調整 */
+        @media (max-width: 640px) {
+            #control-buttons {
+                right: 12px;
+                bottom: 12px;
+                left: auto;
+                gap: 8px;
+                flex-direction: column; /* 垂直排列 */
+                align-items: flex-end; /* 靠右對齊 */
+            }
+
+            #control-buttons button {
+                font-size: 18pt;
+                padding: 14px 16px;
+                border-radius: 12px;
+                min-width: 64px;
+                min-height: 48px;
+            }
+
+            .intro-box {
+                padding: 24px;
+            }
+
+            .intro-box h1 {
+                font-size: 22pt;
+            }
+
+            .intro-box p, .intro-box ul li {
+                font-size: 14pt;
+            }
+
+            .modal-content {
+                width: calc(100% - 40px);
+                max-width: 360px;
+            }
+        }
+
+        /* *** 模態視窗 (Modal) 樣式 *** */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.7);
+            display: none; 
+            justify-content: center;
+            align-items: center;
+            z-index: 20; /* 必須高於所有遊戲元素 */
+            /* 關鍵修正：確保遮罩完全捕獲事件，防止穿透 */
+            pointer-events: none; /* 預設不捕獲，讓使用者點擊穿透 */
+        }
+
+        .modal-overlay.visible {
+            display: flex; 
+            pointer-events: auto; /* 顯示時才捕獲所有事件 */
+        }
+        
+        .modal-content {
+            background: #0077b6;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.5);
+            max-width: 400px;
+            text-align: center;
+            /* 確保內容物可以被點擊 */
+            pointer-events: auto; 
+        }
+
+        .modal-content h2 {
+            font-size: 24pt;
+            margin-bottom: 20px;
+        }
+        
+        .score-display {
+            font-size: 20pt;
+            margin-bottom: 30px;
+            font-weight: bold;
+        }
+
+        /* 暫停視窗繼續按鈕 */
+        #continue-button {
+            font-size: 20pt;
+            padding: 12px 30px;
+            background-color: #00b4d8;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+        }
+
+        /* 重新開始確認按鈕 */
+        .restart-actions {
+            display: flex;
+            justify-content: space-around;
+        }
+        
+        .restart-actions button {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            border: none;
+            font-size: 30pt;
+            line-height: 1;
+            cursor: pointer;
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        #confirm-restart {
+            background-color: #4CAF50; /* 綠色圓圈 */
+        }
+
+        #cancel-restart {
+            background-color: #F44336; /* 紅色叉叉 */
+        }
+        
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.1/p5.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.1/addons/p5.sound.min.js"></script>
+    
+    <script>
+        // *** 全域變數和常數定義 ***
+        let circles = [];
+        let particles = []; 
+        const numCircles = 30;
+        const hexColors = ['#023e8a', '#0077b6', '#0096c7', '#00b4d8', '#48cae4', '#90e0ef', '#ade8f4', '#caf0f8'];
+
+        let score = 0;
+        const STUDENT_ID = "414730647";
+        const STAR = 0;
+        const SQUARE = 1;
+        const SHAPE_SCALE_FACTOR = 0.4; 
+
+        // 遊戲狀態追蹤
+        const GAME_STATE = {
+            INTRO: 0,
+            RUNNING: 1,
+            PAUSED: 2,
+            RESTART_CONFIRM: 3
+        };
+        let currentState = GAME_STATE.INTRO; 
+
+        let popSound;
+        let audioLoaded = false;
+        let audioContextStarted = false; 
+
+        function preload() {
+            // 在此載入音效，即使檔案不存在也不會中斷程式運行
+            // 檔名: pop_sound.mp3
+            popSound = loadSound('pop_sound.mp3', 
+                () => { audioLoaded = true; }, 
+                (err) => { 
+                    console.warn("音效載入失敗，遊戲將無聲。請確保 'pop_sound.mp3' 檔案存在於相同目錄。", err);
+                    audioLoaded = false;
+                }
+            );
+        }
+
+        // 爆破顆粒類別 (不變)
+        class Particle {
+            constructor(x, y, baseColor) {
+                this.pos = createVector(x, y);
+                let angle = random(TWO_PI);
+                let speed = random(1, 6);
+                this.vel = p5.Vector.fromAngle(angle).mult(speed);
+                this.lifespan = random(40, 110);
+                this.life = this.lifespan;
+                this.size = random(2, 6);
+                this.r = red(baseColor) + random(0, 40);
+                this.g = green(baseColor) + random(0, 40);
+                this.b = blue(baseColor) + random(0, 40);
+                this.alpha = random(180, 255);
+            }
+
+            update() {
+                this.vel.y += 0.08;
+                this.vel.mult(0.99);
+                this.pos.add(this.vel);
+                this.life--;
+            }
+
+            display() {
+                noStroke();
+                let a = map(this.life, 0, this.lifespan, 0, this.alpha);
+                fill(this.r, this.g, this.b, a);
+                ellipse(this.pos.x, this.pos.y, this.size, this.size);
+            }
+
+            isDead() {
+                return this.life <= 0;
+            }
+        }
+
+        // 圓圈類別 (維持上一版邏輯)
+        class Bubble {
+            constructor() {
+                this.r = 0; this.x = 0; this.y = 0;
+                this.hasExplodedOnOffscreen = false;
+                this.shapeType = STAR; 
+                this.highlightSize = 0;
+            }
+
+            initAfterCanvas() {
+                this.reset();
+                this.y = height + this.r / 2;
+                this.hasExplodedOnOffscreen = false;
+            }
+
+            reset() {
+                this.r = random(20, 100); 
+                this.x = random(width); 
+                this.y = height + this.r / 2 + random(0, height * 0.5); 
+                this.speed = random(0.5, 3); 
+
+                let colHex = random(hexColors);
+                this.color = color(colHex); 
+                this.alpha = random(50, 200); 
+                this.color.setAlpha(this.alpha);
+
+                this.shapeType = random() < 0.6 ? STAR : SQUARE; 
+                
+                this.highlightSize = this.r * SHAPE_SCALE_FACTOR; 
+                this.highlightAlpha = random(150, 255); 
+                this.hasExplodedOnOffscreen = false;
+            }
+
+            isClicked(px, py) {
+                return dist(px, py, this.x, this.y) < this.r;
+            }
+
+            explode() {
+                if (popSound && audioLoaded) {
+                    // 使用多個播放通道 (p5.SoundFile.play(cue, rate, amp, start, duration))
+                    // 為了簡化，我們只使用 play()，並確保它不會被 stop() 中斷
+                    try {
+                        if (popSound.isLoaded()) {
+                            // 重新播放以允許連擊
+                            popSound.play();
+                        }
+                    } catch (e) {
+                        console.warn("Sound play error:", e);
+                    }
+                }
+
+                let count = int(map(this.r, 20, 100, 10, 36));
+                for (let i = 0; i < count; i++) {
+                    particles.push(new Particle(this.x, this.y, this.color));
+                }
+            }
+
+            move() {
+                this.y -= this.speed;
+            }
+
+            display() {
+                noStroke(); 
+                fill(this.color); 
+                ellipse(this.x, this.y, this.r * 2, this.r * 2);
+
+                push(); 
+                translate(this.x, this.y); 
+                
+                let offsetX = this.r * 0.45; 
+                let offsetY = -this.r * 0.45; 
+                
+                fill(255, this.highlightAlpha); 
+                noStroke();
+
+                if (this.shapeType === SQUARE) {
+                    let halfSize = this.highlightSize / 2;
+                    rect(offsetX - halfSize, offsetY - halfSize, this.highlightSize, this.highlightSize);
+                } else if (this.shapeType === STAR) {
+                    let starR = this.highlightSize * 0.6; 
+                    let starr = starR * 0.4; 
+                    
+                    translate(offsetX, offsetY);
+                    this.drawStar(0, 0, starr, starR, 5);
+                }
+                pop(); 
+            }
+            
+            drawStar(x, y, radius1, radius2, npoints) {
+                let angle = TWO_PI / npoints;
+                let halfAngle = angle / 2.0;
+                beginShape();
+                for (let a = 0; a < TWO_PI; a += angle) {
+                    let sx = x + cos(a) * radius2;
+                    let sy = y + sin(a) * radius2;
+                    vertex(sx, sy);
+                    sx = x + cos(a + halfAngle) * radius1;
+                    sy = y + sin(a + halfAngle) * radius1;
+                    vertex(sx, sy);
+                }
+                endShape(CLOSE);
+            }
+
+            isOffScreen() {
+                return this.y < -this.r / 2;
+            }
+        }
+
+
+        // *** 遊戲流程控制函式 ***
+
+        function showModal(modalId) {
+            document.getElementById(modalId).classList.add('visible');
+        }
+
+        function hideModal(modalId) {
+            document.getElementById(modalId).classList.remove('visible');
+        }
+
+        function pauseGame() {
+            if (currentState === GAME_STATE.RUNNING) {
+                currentState = GAME_STATE.PAUSED;
+                noLoop(); // 暫停 p5.js 繪圖
+                document.getElementById('pause-score').innerText = score; // 更新分數
+                showModal('pause-modal');
+            }
+        }
+
+        function resumeGame() {
+            if (currentState === GAME_STATE.PAUSED) {
+                hideModal('pause-modal');
+                currentState = GAME_STATE.RUNNING;
+                loop(); // 恢復 p5.js 繪圖
+            }
+        }
+
+        function promptRestart() {
+             if (currentState === GAME_STATE.RUNNING || currentState === GAME_STATE.PAUSED) {
+                // 如果暫停視窗是開著的，先關閉它
+                hideModal('pause-modal'); 
+                
+                currentState = GAME_STATE.RESTART_CONFIRM;
+                noLoop(); // 暫停 p5.js 繪圖
+                document.getElementById('restart-score').innerText = score; // 更新分數
+                showModal('restart-modal');
+             }
+        }
+        
+        function cancelRestart() {
+            if (currentState === GAME_STATE.RESTART_CONFIRM) {
+                hideModal('restart-modal');
+                // 重新開始確認視窗關閉，回到暫停狀態並顯示暫停視窗
+                currentState = GAME_STATE.PAUSED;
+                document.getElementById('pause-score').innerText = score; 
+                showModal('pause-modal');
+            }
+        }
+
+        function resetGame() {
+            // 這個函數既用於首次啟動，也用於確認重新開始
+            hideModal('restart-modal');
+            hideModal('pause-modal');
+            
+            score = 0; // 重置分數
+            particles = []; // 清空爆炸粒子
+            
+            // 重新初始化所有泡泡
+            circles = [];
+            for (let i = 0; i < numCircles; i++) {
+                const b = new Bubble();
+                b.initAfterCanvas();
+                circles.push(b);
+            }
+
+            currentState = GAME_STATE.RUNNING;
+            loop(); // 確保遊戲運行
+        }
+        
+        // *** 初始化遊戲函式 (從 intro 畫面進入時呼叫) ***
+        function initializeGame() {
+            const introEl = document.getElementById('game-intro');
+            if (introEl) {
+                introEl.style.opacity = '0';
+                // 確保 intro 畫面消失時，點擊也不會穿透
+                introEl.style.pointerEvents = 'none'; 
+                setTimeout(() => {
+                    introEl.style.display = 'none';
+                    document.body.style.cursor = 'pointer'; 
+                }, 500); 
+            }
+            
+            // 顯示控制按鈕
+            document.getElementById('control-buttons').style.display = 'flex';
+
+            // 第一次點擊也用於啟用音效 (瀏覽器政策)
+            if (!audioContextStarted && popSound && audioLoaded) {
+                try {
+                    popSound.play();
+                } catch (e) {
+                    console.warn("Sound play error on first click:", e);
+                }
+                audioContextStarted = true;
+            }
+
+            // 執行初始化邏輯並啟動遊戲
+            resetGame(); // 呼叫 resetGame 確保分數和泡泡初始化
+            currentState = GAME_STATE.RUNNING;
+        }
+
+
+        // *** p5.js 核心函式 - setup ***
+        function setup() {
+            const dpr = window.devicePixelRatio || 1;
+            pixelDensity(Math.min(2, dpr));
+
+            let canvas = createCanvas(windowWidth, windowHeight);
+            canvas.parent('content');
+
+            noLoop(); // 初始時暫停 
+            
+            // 綁定 HTML 按鈕事件
+            const buttonIds = [
+                'start-button', 'pause-button', 'restart-button', 
+                'continue-button', 'confirm-restart', 'cancel-restart'
+            ];
+            
+            buttonIds.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    // 阻止事件傳遞到畫布/p5，確保按鈕點擊不會觸發 mousePressed
+                    el.addEventListener('pointerdown', (e) => { e.stopPropagation(); }, { passive: true });
+                    el.addEventListener('touchstart', (e) => { e.stopPropagation(); }, { passive: true });
+                    el.addEventListener('mousedown', (e) => { e.stopPropagation(); }, { passive: true });
+                }
+            });
+
+            // 實際執行函式的點擊事件
+            document.getElementById('start-button').addEventListener('click', initializeGame);
+            document.getElementById('pause-button').addEventListener('click', pauseGame);
+            document.getElementById('restart-button').addEventListener('click', promptRestart);
+            document.getElementById('continue-button').addEventListener('click', resumeGame);
+            document.getElementById('confirm-restart').addEventListener('click', resetGame);
+            document.getElementById('cancel-restart').addEventListener('click', cancelRestart);
+        }
+
+        // *** p5.js 核心函式 - draw ***
+        function draw() {
+            background('#03045e');
+
+            if (currentState === GAME_STATE.RUNNING) {
+                // RUNNING 狀態：移動並顯示
+                for (let i = 0; i < circles.length; i++) {
+                    circles[i].move();
+                    circles[i].display();
+                    if (circles[i].isOffScreen()) {
+                        circles[i].reset();
+                    }
+                }
+            } else {
+                 // PAUSED/RESTART_CONFIRM 狀態：只顯示，不移動
+                for (let i = 0; i < circles.length; i++) {
+                    circles[i].display();
+                }
+            }
+            
+            // 粒子更新與顯示
+            if (currentState === GAME_STATE.RUNNING) {
+                 for (let i = particles.length - 1; i >= 0; i--) {
+                    particles[i].update();
+                    particles[i].display();
+                    if (particles[i].isDead()) particles.splice(i, 1);
+                }
+            } else {
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    particles[i].display();
+                }
+            }
+            
+            // 繪製計分與學號 
+            fill(255); 
+            textSize(36); 
+
+            // 左上角：學號
+            textAlign(LEFT, TOP);
+            text(STUDENT_ID, 15, 15); 
+
+            // 右上角：分數
+            textAlign(RIGHT, TOP);
+            text("Score: " + score, width - 15, 15);
+        }
+        
+        // 處理滑鼠/觸控點擊事件 (p5.js 畫布範圍內)
+        function mousePressed() {
+            // *** 修正：由於 HTML 元素的事件已被嚴格阻止傳播，這裡只需要檢查遊戲狀態 ***
+            if (currentState !== GAME_STATE.RUNNING) return;
+
+            for (let i = circles.length - 1; i >= 0; i--) {
+                // p5.js mouseX/mouseY 取得點擊座標
+                if (circles[i].isClicked(mouseX, mouseY)) {
+                    
+                    if (circles[i].shapeType === STAR) {
+                        score += 10;
+                    } else if (circles[i].shapeType === SQUARE) {
+                        score -= 5;
+                    }
+
+                    circles[i].explode(); 
+                    circles[i].reset();   
+                    break; 
+                }
+            }
+            
+            return false; // 阻止事件傳播，避免瀏覽器預設行為
+        }
+
+        function touchStarted() {
+            // 將觸控啟動委派給 mousePressed 處理，並確保不會點到其他東西
+            return mousePressed();
+        }
+
+        function windowResized() {
+            resizeCanvas(windowWidth, windowHeight);
+            if (currentState !== GAME_STATE.INTRO) {
+                for (const bubble of circles) {
+                    bubble.reset();
+                }
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="content" class="content">
+        <div id="game-intro">
+            <div class="intro-box">
+                <h1>泡泡爆破計分遊戲</h1>
+                <p>
+                    <strong>目標：</strong> 點擊泡泡來獲得分數，並閃避扣分陷阱！
+                </p>
+                <p>
+                    <strong>遊戲規則：</strong>
+                    <ul>
+                        <li><span style="color: #FFD700;">星星 (Star)</span> 圖案的泡泡：點擊 **+10 分**。</li>
+                        <li><span style="color: #C0C0C0;">方形 (Square)</span> 圖案的泡泡：點擊 **-5 分**。</li>
+                        <li>音效會在您第一次點擊「開始遊戲」按鈕後啟用。</li>
+                    </ul>
+                </p>
+                <button id="start-button">開始遊戲</button>
+            </div>
+        </div>
+        
+        <div id="control-buttons" style="display: none;">
+            <button id="pause-button">暫停遊戲</button>
+            <button id="restart-button">重新開始</button>
+        </div>
+
+        <div id="pause-modal" class="modal-overlay">
+            <div class="modal-content">
+                <h2>遊戲暫停中</h2>
+                <div class="score-display">目前分數: <span id="pause-score">0</span></div>
+                <button id="continue-button">繼續遊戲</button>
+            </div>
+        </div>
+
+        <div id="restart-modal" class="modal-overlay">
+            <div class="modal-content">
+                <h2>確認重新開始?</h2>
+                <div class="score-display">您目前的分數是: <span id="restart-score">0</span></div>
+                <div class="restart-actions">
+                    <button id="confirm-restart">✓</button>
+                    <button id="cancel-restart">✕</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</body>
+</html>
